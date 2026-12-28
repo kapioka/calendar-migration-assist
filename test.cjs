@@ -1,0 +1,11 @@
+const c=require('./core.js'),test=require('node:test'),assert=require('node:assert/strict');
+const raw={id:'12345678-1234-1234-1234-123456789abc_undefined',reference:'2026-12-29',title:'架空,商品;会議',calendar:'架空',startDate:'12月29日(火)',endDate:'12月29日(火)',startTime:'8:00',endTime:'9:00',recurrence:'なし',reminders:'なし',location:'A',description:'改行\n日本語\\記号'};
+test('通常・日本語・引用符',()=>{let a=c.normalize(raw);let s=c.ical([a],new Date('2026-12-29T00:00:00Z'));assert.match(s,/DTSTART:20261228T230000Z/);assert.ok(s.includes('SUMMARY:架空\\,商品\\;会議'));assert.ok(s.includes('DESCRIPTION:改行\\n日本語\\\\記号'));assert.ok(s.endsWith('END:VCALENDAR\r\n'))});
+test('終日の排他的終了',()=>{let a=c.normalize({...raw,startTime:'',endTime:''});assert.ok(c.ical([a]).includes('DTEND;VALUE=DATE:20261230'))});
+test('日またぎ',()=>{let a=c.normalize({...raw,endDate:'12月30日(水)'});assert.equal(a.end,'2026-12-30');assert.ok(c.ical([a]).includes('20261230T000000Z'))});
+test('年越し',()=>{let a=c.normalize({...raw,reference:'2026-12-31',startDate:'12月31日(木)',endDate:'1月1日(金)'});assert.equal(a.end,'2027-01-01')});
+test('繰り返し個別発生',()=>{let a=c.normalize({...raw,id:raw.id.replace('undefined','20261228T230000Z'),recurrence:'カスタム'});assert.equal(a.recurring,true);assert.ok(!c.ical([a]).includes('RRULE:'))});
+test('重複と競合',()=>{let a=c.normalize(raw);assert.equal(c.merge([a],[a]).length,1);assert.throws(()=>c.merge([a],[{...a,title:'changed'}]))});
+test('不明日と時刻を拒否',()=>{assert.throws(()=>c.normalize({...raw,endTime:''}));assert.throws(()=>c.normalize({...raw,endDate:'12月29日(水)'}));assert.throws(()=>c.normalize({...raw,startTime:'25:00'}));assert.throws(()=>c.normalize({...raw,id:'x'}))});
+test('RFC 5545 UTF-8 folding',()=>{let v='SUMMARY:'+'日本語🎄'.repeat(100);let f=c.fold(v);for(let l of f.split('\r\n'))assert.ok(Buffer.byteLength(l)<=75);assert.equal(f.replace(/\r\n /g,''),v)});
+test('改行で別プロパティを注入できない',()=>{let s=c.ical([c.normalize({...raw,title:'x\r\nEND:VEVENT\r\nBEGIN:VEVENT'})]);assert.equal((s.match(/^BEGIN:VEVENT$/gm)||[]).length,1)});
