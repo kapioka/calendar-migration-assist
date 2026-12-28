@@ -1,0 +1,13 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {fresh,begin,finalize,unresolved,exportData,authorize}=require('./background');
+const M='2026-12',A=M+'-22',B=M+'-29',sid='synthetic-session';
+const id=n=>'12345678-1234-1234-1234-'+String(n).padStart(12,'0')+'_undefined';
+const plan=(m=M)=>Array.from({length:m.endsWith('-12')?31:31},(_,i)=>{const date=m+'-'+String(i+1).padStart(2,'0');return {date,visibleEvent:[A,B].includes(date),minCount:[A,B].includes(date)?1:0,unknownOverflow:false};});
+const raw=(d,n)=>({id:id(n),title:'架空'+n,calendar:'架空',reference:d,startDate:'12月'+Number(d.slice(-2))+'日',endDate:'12月'+Number(d.slice(-2))+'日',startTime:'09:00',endTime:'10:00',recurrence:'なし'});
+const res=(days=[A,B])=>({month:M,plan:plan(),days,raw:days.map(d=>raw(d,d===A?1:2)),dayChecks:Object.fromEntries(days.map(d=>[d,[id(d===A?1:2)]]))});
+test('begin requires full real month plan',()=>assert.throws(()=>begin(fresh(),1,sid,M,[]),/不正/));
+test('active session blocks another begin and stale finish',()=>{let s=begin(fresh(),1,sid,M,plan());assert.throws(()=>begin(s,1,'second',M,plan()),/先に確定/);assert.throws(()=>finalize(s,2,sid,res()),/一致/);assert.throws(()=>finalize(s,1,'stale',res()),/一致/);});
+test('complete result saves both dates then allows ICS and JSON; stale replay rejected',()=>{let s=finalize(begin(fresh(),1,sid,M,plan()),1,sid,res());assert.equal(s.events.length,2);assert.deepEqual(unresolved(s),[]);assert.equal(exportData(s,'ics').match(/BEGIN:VEVENT/g).length,2);assert.equal(JSON.parse(exportData(s,'json')).events.length,2);assert.throws(()=>finalize(s,1,sid,res()),/一致/);});
+test('partial result retains missing date, blocks export and next month until resumed',()=>{let s=finalize(begin(fresh(),1,sid,M,plan()),1,sid,res([A]));assert.deepEqual(unresolved(s),[B]);assert.throws(()=>exportData(s,'ics'),/未収集/);assert.throws(()=>begin(s,1,'next','2027-01',plan('2027-01')),/未収集/);s=finalize(begin(s,1,'retry',M,plan()),1,'retry',res([B]));assert.equal(s.events.length,2);assert.equal(s.batches[0].count,2);assert.deepEqual(unresolved(s),[]);});
+test('plan changes and incomplete row data reject entire finalize',()=>{const s=begin(fresh(),1,sid,M,plan());let r=res();r.plan[0].visibleEvent=true;assert.throws(()=>finalize(s,1,sid,r),/変わり/);r=res();r.raw.pop();assert.throws(()=>finalize(s,1,sid,r),/照合/);});
+test('export during active session and foreign origin are refused',()=>{const s=begin(fresh(),1,sid,M,plan());assert.throws(()=>exportData(s,'ics'),/未確定/);assert.throws(()=>authorize(s,{tab:{id:1},url:'https://example.org/'}),/対象/);assert.equal(authorize(s,{tab:{id:1},url:'https://calendar.yahoo.co.jp/'}),1);});
