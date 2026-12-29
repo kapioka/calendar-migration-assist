@@ -4,6 +4,18 @@ async function scanYahoo(mode,targetDate){
  const fail=message=>{throw new Error(message)};
  if(location.origin!=='https://calendar.yahoo.co.jp'||location.pathname!=='/')fail('Yahoo!カレンダーの月表示を開いてください。');
  const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible';
+ // Yahoo back control can be an SVG element. Only this named control
+ // may use bubbling clicks; prefer the visible enclosing button/link.
+ const activateKnown=e=>{
+  if(!visible(e))fail('表示されている操作が確認できません');
+  if(typeof e.click==='function'){e.click();return;}
+  const name=e.getAttribute?.('data-testid');
+  if(name!=='back-button'||e.namespaceURI!=='http://www.w3.org/2000/svg')fail('編集・戻る以外の操作はできません');
+  const parent=e.closest?.('button,a,[role="button"]');
+  if(parent&&visible(parent)&&!parent.disabled&&parent.getAttribute?.('aria-disabled')!=='true'&&typeof parent.click==='function'){parent.click();return;}
+  if(typeof e.dispatchEvent!=='function')fail('編集・戻る操作が確認できません');
+  e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:true,view:window}));
+ };
  const wait=async(fn,label,ms=8000)=>{const until=performance.now()+ms;while(performance.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,120))}fail(label+'を確認できません。')};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const root=()=>document.getElementById('cl_month_list');
@@ -18,7 +30,7 @@ async function scanYahoo(mode,targetDate){
  // FullCalendar may anchor a multi-day event in a previous cell. Mark every
  // geometrically covered target cell; never silently assume an empty day.
  const covered=c=>{const r=c.getBoundingClientRect();return [...document.querySelectorAll('.fc-daygrid-event')].filter(visible).some(e=>{const q=e.getBoundingClientRect();return q.right>r.left+1&&q.left<r.right-1&&q.bottom>r.top+1&&q.top<r.bottom-1})};
- const buildPlan=()=>{if(monthHeader()!==header)fail('収集中に表示月が変わりました。');const cs=cells().filter(c=>c.dataset.date.startsWith(month+'-'));if(cs.length!==expected||new Set(cs.map(c=>c.dataset.date)).size!==expected)fail('月の全日付が表示されていません。');return cs.map(c=>{const own=[...c.querySelectorAll(markers)].filter(visible),visibleItems=[...c.querySelectorAll('.fc-daygrid-event')].filter(visible),more=[...c.querySelectorAll('.fc-daygrid-more-link')].filter(visible),counts=more.map(e=>{const m=e.innerText.trim().match(/\d+/);return m?Number(m[0]):null});return {date:c.dataset.date,visibleEvent:!!c.querySelector(markers)||covered(c),ownMarker:!!own.length,minCount:visibleItems.length+counts.reduce((n,v)=>n+(v||0),0),unknownOverflow:counts.includes(null)}});};
+ const buildPlan=()=>{if(monthHeader()!==header)fail('収集中に表示月が変わりました。');const cs=cells().filter(c=>c.dataset.date.startsWith(month+'-'));if(cs.length!==expected||new Set(cs.map(c=>c.dataset.date)).size!==expected)fail('月の全日付が表示されていません。');return cs.map(c=>{const own=[...c.querySelectorAll(markers)].filter(visible),visibleItems=[...c.querySelectorAll('.fc-daygrid-event')].filter(visible),more=[...c.querySelectorAll('.fc-daygrid-more-link')].filter(visible),counts=more.map(e=>{const m=e.innerText.trim().match(/\d+/);return m?Number(m[0]):null});return {date:c.dataset.date,visibleEvent:!!c.querySelector(markers)||covered(c),ownMarker:!!own.length,minCount:visibleItems.length+counts.reduce((n,v)=>n+(v||0),0),unknownOverflow:counts.includes(null),visibleText:own.map(e=>(e.textContent??e.innerText).trim().replace(/\s+/g," ")).sort().join("\n")}});};
  const plan=buildPlan();
  if(mode==='plan')return {month,plan,days:[],raw:[],manual:[]};
  if(mode!=='day')fail('収集方法が不明です。');
@@ -35,7 +47,7 @@ async function scanYahoo(mode,targetDate){
    await wait(()=>panelMatches(date),'日別一覧');await sleep(250);return true;
  }
  function detailText(detail,id,required=true){const e=detail.querySelector('[data-testid="'+id+'"]');if(!e||!visible(e)){if(required)fail('詳細項目が見つかりません: '+id);return ''}return e.innerText.trim()}
- function iconValue(detail,name){const icon=[...detail.querySelectorAll('svg[data-src]')].find(e=>visible(e)&&e.getAttribute('data-src').endsWith('/'+name+'.svg'));if(!icon)return '';const row=icon.closest('[class*="_wrapper_"]');return row?.querySelector('[class*="_center_"]')?.innerText.trim()||'';}
+ function iconValue(detail,name){const icon=[...detail.querySelectorAll('svg[data-src]')].find(e=>visible(e)&&e.getAttribute('data-src').endsWith('/'+name+'.svg'));if(!icon)return '';const row=icon.closest('[class*="_wrapper_"]');const value=row?.querySelector('[class*="_center_"]');if(name==='url'){const link=value?.matches?.('a[href]')?value:value?.querySelector?.('a[href]');if(link&&visible(link)){const href=link.getAttribute('href');if(/^https?:\/\//i.test(href||''))return href;}}return value?.innerText.trim()||'';}
  const seen=new Map(),raw=[],completed=[],manual=[],dayChecks={};
  let examined=0;
  for(const date of targets){
@@ -61,7 +73,7 @@ async function scanYahoo(mode,targetDate){
     const calendar=iconValue(d,'calendar');if(!calendar)fail('保存元カレンダーを確認できません。');
     const event={id:entry.id,reference:date,title,calendar,startDate,endDate,startTime,endTime,recurrence,reminders,location:iconValue(d,'location'),description:iconValue(d,'description'),url:iconValue(d,'url')};
     raw.push(event);seen.set(entry.id,event);
-    const back=d.querySelector('[data-testid="back-button"]');if(!visible(back))fail('詳細から戻るボタンが不明です。');back.click();
+    const back=document.getElementById('cl_detail')?.querySelector('[data-testid="back-button"]');if(!visible(back))fail('詳細から戻るボタンが不明です。');activateKnown(back);
     await wait(()=>location.pathname==='/'&&visible(root())&&sameFocus(date)&&panelMatches(date),'月表示への復帰');await sleep(400);
    }
    // Detect a row insertion/removal/change after details: prevents marking a day done

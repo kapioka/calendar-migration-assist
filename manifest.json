@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "カレンダー移行アシスト（月間クリック補助・試験）",
-  "version": "0.2.3",
+  "name": "カレンダー移行アシスト（詳細移行・試験）",
+  "version": "0.4.7",
   "description": "Yahoo!カレンダーの本人表示をローカルでICSに変換。通信・認証情報の取得なし。",
   "permissions": [
     "activeTab",
@@ -9,7 +9,6 @@
     "storage"
   ],
   "action": {
-    "default_popup": "popup.html",
     "default_title": "カレンダー移行アシスト"
   },
   "background": {

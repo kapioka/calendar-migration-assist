@@ -32,18 +32,4 @@ test('changed list or detail identity aborts entire day',async()=>{for(const opt
 test('plan lists all days without collecting arbitrary data',async()=>{let f=fixture({initial:22,items:{22:[ev(1,date(22))],29:[ev(2,date(29))]}});let r=await f.run('plan');assert.ifError(r.error);assert.equal(r.plan.length,31);assert.equal(r.raw.length,0);assert.deepEqual(f.clickHistory,[]);});
 test('empty visible month never invents events',async()=>{let f=fixture();let r=await f.run('plan');assert.ifError(r.error);assert.equal(r.plan.length,31);assert.ok(r.plan.every(p=>!p.visibleEvent));});
 test('recurring instances retain occurrence identity',async()=>{let a={...ev(4,date(22)),id:id(4).replace('undefined','20261222T000000Z'),recurrence:'毎週'};let f=fixture({initial:22,items:{22:[a]}});let r=await f.run('day');assert.ifError(r.error);assert.equal(core.normalize(r.raw[0]).recurring,true);});
-test('popup blocks ICS save until unresolved month date is collected',async()=>{
- const elements=new Map(),buttons=['scan','month','finish','day','clear','download','manifest'];for(const k of [...buttons,'count','months','plan','pending','status','preview'])elements.set(k,{textContent:'',disabled:false,replaceChildren(){},append(){}});
- const e=core.normalize({id:id(1),reference:date(22),title:'架空',calendar:'架空',startDate:label(date(22)),endDate:label(date(22)),startTime:'9:00',endTime:'10:00',recurrence:'なし'});
- let saved={events:[e],batches:[{label:'2026-12',count:1,days:[date(22)]}],plans:{'2026-12':[{date:date(22),visibleEvent:true,minCount:1,unknownOverflow:false},{date:date(29),visibleEvent:true,minCount:1,unknownOverflow:false}]},dayChecks:{[date(22)]:[id(1)]},monthAttempts:['2026-12']},downloads=0;
- const res={month:'2026-12',plan:saved.plans['2026-12'],days:[date(29)],raw:[{id:id(2),reference:date(29),title:'架空2',calendar:'架空',startDate:label(date(29)),endDate:label(date(29)),startTime:'9:00',endTime:'10:00',recurrence:'なし'}],manual:[],dayChecks:{[date(29)]:[id(2)]}};
- const chrome={storage:{session:{get:async()=>({migration:saved}),set:async o=>{saved=o.migration}}},tabs:{query:async()=>[{id:1,url:'https://calendar.yahoo.co.jp/'}]},scripting:{executeScript:async()=>[{result:res}]}};
- const ctx={document:{getElementById:k=>elements.get(k),createElement:()=>({click:()=>downloads++})},chrome,CalendarCore:core,scanYahoo:()=>{},URL:{createObjectURL:()=>'',revokeObjectURL:()=>{}},Blob:global.Blob,setTimeout:fn=>fn(),confirm:()=>false};
- vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/popup.js','utf8'),ctx);await new Promise(setImmediate);
- assert.equal(elements.get('download').disabled,true);assert.ok(elements.get('pending').textContent.includes(date(29)));
- elements.get('download').onclick();assert.equal(downloads,0);
- await elements.get('day').onclick();assert.equal(elements.get('download').disabled,false);assert.equal(saved.events.length,2);assert.equal(elements.get('pending').textContent,'');
- elements.get('download').onclick();assert.equal(downloads,1);
-});
-
 test('month plan works even when no visible day is selected',async()=>{let f=fixture({initial:0});let r=await f.run('plan');assert.ifError(r.error);assert.equal(r.plan.length,31);});

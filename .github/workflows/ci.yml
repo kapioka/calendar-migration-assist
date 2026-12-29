@@ -13,4 +13,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test test.cjs test-month.cjs test-session.cjs test-background.cjs test-overlay.cjs
+      - run: node --test test.cjs test-background.cjs test-completion.cjs test-fidelity.cjs test-guided.cjs test-manual-recovery.cjs test-month.cjs test-overlay.cjs test-recurring.cjs test-series-evidence.cjs test-session.cjs test-source-ui.cjs

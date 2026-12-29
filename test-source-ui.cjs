@@ -1,0 +1,36 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),core=require('./core');
+const code=fs.readFileSync(__dirname+'/scan.js','utf8'),id='12345678-1234-1234-1234-123456789abc_20261208T010000Z',title='架空・詳細移行週次';
+function fixture({exception=false,preset=false,missingCalendar=false,svgEdit=false,svgBack=false}={}){
+ let mode='list',clock=0,actions=[];
+ const v=(extra={})=>({children:[],innerText:'',getClientRects:()=>[{}],querySelector:()=>null,querySelectorAll:()=>[],...extra});
+ const action=(name,fn,svg)=>svg?v({namespaceURI:'http://www.w3.org/2000/svg',getAttribute:k=>k==='data-testid'?name:null,...(name==='edit-button'?{closest:()=>v({click(){actions.push('parent-click');fn();}})}:{closest:()=>null,dispatchEvent(ev){assert.equal(ev.type,'click');assert.equal(ev.bubbles,true);actions.push('bubble-click');fn();return true;}})}):v({click:fn});
+ const rect=i=>({left:i*100,right:i*100+99,top:0,bottom:100});
+ const marker=v({innerText:title,textContent:title,getBoundingClientRect:()=>rect(7)});
+ const cells=Array.from({length:31},(_,i)=>v({dataset:{date:'2026-12-'+String(i+1).padStart(2,'0')},className:i===7?'_fc-daygrid-day-focused_fixture':'',getBoundingClientRect:()=>rect(i),querySelector:s=>i===7?marker:null,querySelectorAll:s=>i===7&&s!=='.fc-daygrid-more-link'?[marker]:[]}));
+ const rowTitle=v({innerText:title,className:'title'}),rowDetail=v({innerText:title,querySelectorAll:()=>[rowTitle]});
+ const row=v({innerText:title,parentElement:{id},querySelector:()=>rowDetail,click(){mode='detail';actions.push('detail')}});
+ const list=()=>mode==='list'?v({innerText:'12月8日(火)',querySelectorAll:()=>[row]}):null;
+ const fields={'startTime.date.display':'12月8日(火)','endTime.date.display':'12月8日(火)','startTime.time.display':exception?'12:00':'10:00','endTime.time.display':exception?'13:00':'11:00',recurrence:exception?'なし':'カスタム',reminders:'10分前,1時間前'};
+ const icons=['calendar','location','description','url'].map(n=>v({getAttribute:()=>'/'+n+'.svg',closest:()=>({querySelector:()=>v({innerText:{calendar:'架空',location:'架空会議室',description:'架空の詳細',url:'https://example.test'}[n]})})}));
+ const detail=()=>['detail','scope'].includes(mode)?v({querySelector:s=>{const n=s.match(/data-testid="([^"]+)"/)?.[1];if(n==='back-button')return action('back-button',()=>{mode='list';actions.push('return')},svgBack);if(n==='edit-button')return action('edit-button',()=>{mode='scope';actions.push('edit')},svgEdit);return fields[n]!==undefined?v({innerText:fields[n]}):null;},querySelectorAll:s=>s==='svg[data-src]'?icons:[v({innerText:title})]}):null;
+ const formTitle=v({value:title}),dateButton=v({getAttribute:()=> 'Choose date, selected date is 2026/12/01'});
+ const time=(h)=>v({querySelectorAll:()=>[v({innerText:h}),v({innerText:'00'})]});
+ const editor={'#summary':formTitle,'#location':v({value:'架空会議室'}),'#description':v({value:'架空の詳細'}),'#url':v({value:'https://example.test'}),'input[name="allDay"]':v({checked:false}),'[data-testid="startTime.time.display"]':time('10'),'[data-testid="endTime.time.display"]':time('11'),'[data-testid="recurrence"]':v({innerText:preset?'繰り返し\n\n毎週火曜日':'繰り返し\n\n毎週火曜日、4回',click(){mode='recur';actions.push('recurrence')}}),'[data-testid="reminders"]':v({innerText:'アプリへの通知\n\n10分前,1時間前'}),'button[data-cl-params="_cl_link:cancel;_cl_position:0;"]':v({click(){mode='detail';actions.push('cancel')}})};
+ const doc={getElementById:k=>k==='cl_month_list'?list():k==='cl_detail'?detail():null,querySelector:s=>mode==='edit'?editor[s]||null:mode==='recur'?(s==='input[name="recurrence-type"]:checked'?v({id:'recurrence-type-WEEKLY',value:'1',checked:true}):s==='[data-testid="back-button"]'?action('back-button',()=>{mode='edit';actions.push('back-recurrence')},svgBack):null):null,querySelectorAll:s=>{
+  if(s==='button')return[v({innerText:'2026年12月'})];
+  if(s==='.fc-daygrid-event')return[marker];
+  if(s==='td.fc-daygrid-day[data-date]')return cells;
+  if(s==='button,a,li,div,p,span')return mode==='scope'?[v({innerText:'全ての予定を編集',click(){mode='edit';actions.push('all-edit')}})]:[];
+  if(s==='button[aria-label^="Choose date"]')return mode==='edit'?[dateButton,dateButton]:[];
+  if(s==='a[data-cl-params]')return mode==='edit'?[v({innerText:missingCalendar?'カレンダー\n\n不一致':'カレンダー\n\n架空',getAttribute:()=> '_cl_link:calendar;_cl_position:0;'})]:[];
+  if(s==='[role="dialog"],[data-testid="dialog"]')return [];
+  return[];
+ }};
+ const ctx={document:doc,MouseEvent:class {constructor(type,opts){Object.assign(this,opts,{type});}},window:{},location:{origin:'https://calendar.yahoo.co.jp',get pathname(){return mode==='recur'?'/recurrence':mode==='edit'?'/folder/1/event/uuid/edit':mode==='detail'||mode==='scope'?'/folder/1/event/uuid/instance':'/'}},getComputedStyle:()=>({visibility:'visible'}),performance:{now:()=>clock+=200},setTimeout:fn=>fn(),Date,Error,Map,Set,JSON,String,Number,Promise,console};vm.createContext(ctx);vm.runInContext(code,ctx);return {run:()=>ctx.scanYahoo('day','2026-12-08'),actions,doc,mode:m=>{mode=m}};
+}
+const manual=require('./manual-source'),seriesId=id.split('_')[0],path='/folder/135/event/'+seriesId+'/edit',items=[{seriesId,id,title,calendar:'架空',allDay:false}],vis=x=>!!x;
+test('monthly collection never opens recurring edit or save, including SVG edit',async()=>{const f=fixture({svgEdit:true,svgBack:true}),r=await f.run();assert.ifError(r.error);assert.deepEqual(f.actions,['detail','bubble-click','return']);assert.equal(core.normalize(r.raw[0]).seriesSource,undefined);});
+test('individual changed recurrence-none instance only reads visible detail',async()=>{const f=fixture({exception:true}),r=await f.run();assert.ifError(r.error);assert.deepEqual(f.actions,['detail','return']);assert.equal(core.normalize(r.raw[0]).exception,true);});
+test('manual source read of finite original uses visible fields without any synthetic click',()=>{const f=fixture();f.mode('edit');const s=manual.readEditor(f.doc,path,items,vis);assert.equal(manual.validSource(s).original.start,'2026-12-01');assert.equal(manual.validSource(s).recurrence.end.count,4);assert.deepEqual(f.actions,[]);});
+test('manual weekly preset rule read preserves original anchor; requires same original on return',()=>{const f=fixture({preset:true});f.mode('edit');const a=manual.readEditor(f.doc,path,items,vis);assert.throws(()=>manual.validSource(a),/終了条件/);f.mode('recur');const r=manual.ruleFromPage(f.doc,'/recurrence',a,vis);assert.equal(r.rule.freq,'WEEKLY');assert.deepEqual(r.rule.byDay,['TU']);assert.equal(r.rule.end.kind,'never');f.mode('edit');const b=manual.readEditor(f.doc,path,items,vis);assert.ok(manual.compareDraft(a,b));assert.ok(!manual.compareDraft(a,{...b,summary:'毎日'}));assert.deepEqual(f.actions,[]);});
+test('other series, wrong page, unrelated calendar and changed draft are rejected',()=>{const f=fixture({missingCalendar:true});f.mode('edit');assert.throws(()=>manual.readEditor(f.doc,'/folder/135/event/'+seriesId+'/instance',items,vis),/編集/);assert.throws(()=>manual.readEditor(f.doc,'/folder/135/event/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/edit',items,vis),/対象/);assert.throws(()=>manual.readEditor(f.doc,path,items,vis),/一致/);assert.throws(()=>manual.ruleFromPage(f.doc,'/recurrence',null,vis),/先に/);});
